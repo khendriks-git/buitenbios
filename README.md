@@ -1,31 +1,60 @@
-# Buitenbios Amsterdam 2025 - Website
+# Buitenbios Amsterdam 2026
 
-Dit project bevat alle bestanden voor de website "Buitenbios Amsterdam 2025". De site is ontworpen om lichtgewicht, snel, SEO-geoptimaliseerd en uiterst eenvoudig aanpasbaar te zijn.
+A lightweight, fast guide to outdoor cinemas in Amsterdam, rebuilt with **React 18**, **Vite 6**, **TypeScript**, and **Leaflet**.
 
-## Projectstructuur
+## Features
 
-/|-- index.html         (De hoofdstructuur van de pagina)|-- style.css          (Alle vormgeving en layout)|-- script.js          (De interactieve logica en filters)|-- events.js          (De 'database' met alle evenementinformatie)|-- /assets/|   |-- favicon.ico|   |-- location-pin.svg|   |-- imdb-logo.svg|-- README.md          (Dit bestand)
-## Hoe de website te deployen via Netlify
+- **Multi-year edition archive**: Switch between `2026`, `2025`, and `Alle Edities`, plus per-event edition tabs inside each detail modal.
+- **Interactive maps**: Global **Overzicht / Kaart** toggle showing all venues, plus a per-event location map (both lazy-loaded for fast initial page loads).
+- **Direct IMDb ratings**: Star rating badges shown directly on film listings with verified IMDb scores in `src/data/imdbRatings.ts` (and editable per film in Admin).
+- **Live weather forecast**: 5-day Open-Meteo evening (21:00) forecast per venue.
+- **Filters & FAQ**: Search, date, district (`Stadsdeel`), price, edition year, and 10 FAQ answers.
+- **Affiliate partner showcase**: Configurable streaming partner cards and per-film stream links (MUBI, Cineville, Picl, Cinetree, etc.).
+- **Admin panel**: Edit events, editions, films, IMDb ratings, and affiliate links, plus JSON import/export and reset. *(Currently stores changes in browser `localStorage`; real backend + auth is the next milestone.)*
 
-Netlify is een gratis en zeer eenvoudige manier om deze website live te zetten. Het is een kwestie van slepen en neerzetten.
+## Local Development
 
-1.  **Maak een ZIP-bestand**: Comprimeer de hele projectmap (met daarin `index.html`, `style.css`, etc.) tot één `.zip`-bestand.
-2.  **Ga naar Netlify**: Maak een gratis account aan op [https://www.netlify.com/](https://www.netlify.com/).
-3.  **Deploy de site**:
-    * Log in op je Netlify-account.
-    * Ga naar het "Sites" overzicht.
-    * Sleep je `.zip`-bestand naar het aangegeven veld ("Drag and drop your site folder here").
-4.  **Klaar!** Netlify pakt het bestand uit, deployt de site en geeft je een unieke URL (bijv. `unieke-naam-123.netlify.app`). Je website is nu live!
+```bash
+npm install
+npm run dev      # http://localhost:5173
+npm run build    # type-check + production build into dist/
+npm run preview  # preview production build locally
+```
 
-Je kunt de naam van de site later aanpassen via "Site settings" -> "Change site name".
+## Project Structure
 
-## Hoe de evenementen aan te passen
+```text
+├── index.html
+├── vercel.json
+├── vite.config.ts
+├── tsconfig.json
+└── src/
+    ├── App.tsx
+    ├── main.tsx
+    ├── index.css
+    ├── types/index.ts
+    ├── data/
+    │   ├── eventsData.ts      # 14 events + affiliate partners
+    │   └── imdbRatings.ts     # IMDb rating lookup keyed by tt-ID
+    └── components/
+        ├── Header.tsx
+        ├── FilterBar.tsx
+        ├── EventGrid.tsx
+        ├── EventCard.tsx
+        ├── EventModal.tsx
+        ├── EventMap.tsx       # lazy-loaded per-event Leaflet map
+        ├── AllEventsMap.tsx   # lazy-loaded global Leaflet map
+        ├── WeatherWidget.tsx
+        ├── FaqSection.tsx
+        ├── AffiliateSection.tsx
+        └── AdminPanel.tsx
+```
 
-Dit is het krachtigste onderdeel van de site. **Je hoeft geen HTML of complexe code aan te raken.** Alle informatie staat in één overzichtelijk bestand: `events.js`.
+## Deploying to Vercel
 
-1.  **Open `events.js`**: Open dit bestand in een simpele teksteditor (zoals Notepad, TextEdit, of VS Code).
-2.  **Wijzig een evenement**: Zoek het evenement op in de lijst en pas de velden aan. Bijvoorbeeld, om een filmtitel te veranderen, wijzig je de `title` binnen de `program` array.
-3.  **Voeg een evenement toe**: Kopieer een volledig evenement-object (alles van `{` tot en met de bijbehorende `}`), plak dit aan het einde van de lijst (maar wel binnen de `[` en `]` van de `events` array), en pas alle informatie aan. **Vergeet niet een unieke `id` te geven!**
-4.  **Verwijder een evenement**: Selecteer en verwijder het volledige object van het evenement dat je wilt weghalen.
+1. Push the `main` branch to GitHub (`khendriks-git/buitenbios`).
+2. Go to [vercel.com](https://vercel.com), click **Add New → Project**, and import `khendriks-git/buitenbios`.
+3. Vercel detects Vite automatically via `vercel.json` (`npm run build` → `dist/`).
+4. Click **Deploy**, then add your custom domain `buitenbios.nl` under **Settings → Domains**.
 
-Nadat je wijzigingen hebt opgeslagen in `events.js`, maak je een nieuw ZIP-bestand en sleep je dit opnieuw naar Netlify om de live site bij te werken.
+Every subsequent push to `main` deploys automatically.
