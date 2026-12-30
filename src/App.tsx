@@ -8,10 +8,14 @@ import { EventGrid } from './components/EventGrid';
 import { EventModal } from './components/EventModal';
 import { AffiliateSection } from './components/AffiliateSection';
 import { FaqSection } from './components/FaqSection';
-import { AdminPanel } from './components/AdminPanel';
+import { isSupabaseConfigured } from './lib/supabase';
+import { fetchCatalogFromSupabase } from './lib/dataService';
 
 const AllEventsMap = lazy(() =>
     import('./components/AllEventsMap').then((mod) => ({ default: mod.AllEventsMap }))
+);
+const AdminPanel = lazy(() =>
+    import('./components/AdminPanel').then((mod) => ({ default: mod.AdminPanel }))
 );
 
 const LOCAL_STORAGE_KEY_EVENTS = 'buitenbios_events_2026_v3';
@@ -50,6 +54,26 @@ export const App: React.FC = () => {
     const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
     const [isAdminOpen, setIsAdminOpen] = useState(false);
     const [viewMode, setViewMode] = useState<'grid' | 'map'>('grid');
+
+    // Hydrate from Supabase when configured (keeps bundled defaults if DB is empty)
+    useEffect(() => {
+        if (!isSupabaseConfigured) return;
+        let cancelled = false;
+        fetchCatalogFromSupabase()
+            .then((result) => {
+                if (cancelled || !result) return;
+                if (result.events.length > 0) setEvents(result.events);
+                if (result.affiliateServices.length > 0) {
+                    setAffiliateServices(result.affiliateServices);
+                }
+            })
+            .catch((err) => {
+                console.warn('Could not load live data from Supabase, using fallback:', err);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, []);
 
     // Save changes to localStorage
     useEffect(() => {
@@ -284,19 +308,21 @@ export const App: React.FC = () => {
 
             {/* ADMIN DASHBOARD MODAL */}
             {isAdminOpen && (
-                <AdminPanel
-                    events={events}
-                    affiliateServices={affiliateServices}
-                    onUpdateEvents={(newEvents) => setEvents(newEvents)}
-                    onUpdateAffiliates={(newAffs) => setAffiliateServices(newAffs)}
-                    onResetDefaults={() => {
-                        setEvents(initialEvents);
-                        setAffiliateServices(initialAffiliateServices);
-                        localStorage.removeItem(LOCAL_STORAGE_KEY_EVENTS);
-                        localStorage.removeItem(LOCAL_STORAGE_KEY_AFFILIATES);
-                    }}
-                    onClose={() => setIsAdminOpen(false)}
-                />
+                <Suspense fallback={null}>
+                    <AdminPanel
+                        events={events}
+                        affiliateServices={affiliateServices}
+                        onUpdateEvents={(newEvents) => setEvents(newEvents)}
+                        onUpdateAffiliates={(newAffs) => setAffiliateServices(newAffs)}
+                        onResetDefaults={() => {
+                            setEvents(initialEvents);
+                            setAffiliateServices(initialAffiliateServices);
+                            localStorage.removeItem(LOCAL_STORAGE_KEY_EVENTS);
+                            localStorage.removeItem(LOCAL_STORAGE_KEY_AFFILIATES);
+                        }}
+                        onClose={() => setIsAdminOpen(false)}
+                    />
+                </Suspense>
             )}
         </div>
     );

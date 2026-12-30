@@ -10,7 +10,17 @@ A lightweight, fast guide to outdoor cinemas in Amsterdam, rebuilt with **React 
 - **Live weather forecast**: 5-day Open-Meteo evening (21:00) forecast per venue.
 - **Filters & FAQ**: Search, date, district (`Stadsdeel`), price, edition year, and 10 FAQ answers.
 - **Affiliate partner showcase**: Configurable streaming partner cards and per-film stream links (MUBI, Cineville, Picl, Cinetree, etc.).
-- **Admin panel**: Edit events, editions, films, IMDb ratings, and affiliate links, plus JSON import/export and reset. *(Currently stores changes in browser `localStorage`; real backend + auth is the next milestone.)*
+- **Admin panel**: Protected by Supabase Auth (Email/Password or Magic Link) when configured, with one-click cloud sync to Postgres. Edit events, editions, films, IMDb ratings, and affiliate links, plus JSON import/export and reset. *(Gracefully falls back to `localStorage` until Supabase env vars are set.)*
+
+## Supabase Backend Setup (Admin Auth + Live Database)
+
+1. Create a Supabase project (region: `eu-central-1` / Frankfurt recommended for NL).
+2. Run [supabase/migrations/202612300001_init_buitenbios.sql](supabase/migrations/202612300001_init_buitenbios.sql) in the SQL Editor (creates `events`, `event_editions`, `affiliate_services`, `admin_emails` with RLS enabled and `keeshendriks@gmail.com` as admin).
+3. In **Authentication → Users**, invite/add `keeshendriks@gmail.com` (and add `https://buitenbios.nl` + `http://localhost:5173` under **URL Configuration → Redirect URLs**).
+4. Set these env vars in Vercel (and `.env.local` for local dev — see `.env.example`):
+   - `VITE_SUPABASE_URL`
+   - `VITE_SUPABASE_PUBLISHABLE_KEY`
+5. Open the site's **Admin** panel, log in, and click **Opslaan naar Supabase** once to seed all 14 events and affiliates.
 
 ## Local Development
 

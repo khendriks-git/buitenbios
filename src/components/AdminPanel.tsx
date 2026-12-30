@@ -8,9 +8,14 @@ import {
     Film,
     Calendar,
     RotateCcw,
-    Copy
+    Copy,
+    CloudUpload,
+    LogOut,
+    Lock
 } from 'lucide-react';
 import { Event, AffiliateService, EventEdition, ProgramItem } from '../types';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { checkIsAdminEmail, syncCatalogToSupabase } from '../lib/dataService';
 
 interface AdminPanelProps {
     events: Event[];
@@ -38,6 +43,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     const [newEventDistrict, setNewEventDistrict] = useState('Centrum');
     const [customYear, setCustomYear] = useState('2027');
     const [importMessage, setImportMessage] = useState<{ type: 'ok' | 'error'; text: string } | null>(null);
+
+    // Supabase Auth & Sync state
+    const [authLoading, setAuthLoading] = useState<boolean>(isSupabaseConfigured);
+    const [userEmail, setUserEmail] = useState<string | null>(null);
+    const [isAdmin, setIsAdmin] = useState<boolean>(!isSupabaseConfigured);
+    const [loginEmail, setLoginEmail] = useState('keeshendriks@gmail.com');
+    const [loginPassword, setLoginPassword] = useState('');
+    const [authMessage, setAuthMessage] = useState<{ type: 'ok' | 'error'; text: string } | null>(null);
+    const [syncing, setSyncing] = useState(false);
+    const [syncMessage, setSyncMessage] = useState<{ type: 'ok' | 'error'; text: string } | null>(null);
 
     // New film form state
     const [newFilmDate, setNewFilmDate] = useState('');
@@ -73,6 +88,100 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         window.addEventListener('keydown', handleKey);
         return () => window.removeEventListener('keydown', handleKey);
     }, [onClose]);
+
+    // Check Supabase session & admin status
+    useEffect(() => {
+        if (!isSupabaseConfigured || !supabase) {
+            setAuthLoading(false);
+            setIsAdmin(true);
+            return;
+        }
+
+        let active = true;
+        const evaluateSession = async (email: string | null) => {
+            if (!active) return;
+            setUserEmail(email);
+            if (!email) {
+                setIsAdmin(false);
+                setAuthLoading(false);
+                return;
+            }
+            const allowed = await checkIsAdminEmail(email);
+            if (!active) return;
+            setIsAdmin(allowed);
+            setAuthLoading(false);
+        };
+
+        supabase.auth.getSession().then(({ data }) => {
+            evaluateSession(data.session?.user?.email ?? null);
+        });
+
+        const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
+            evaluateSession(session?.user?.email ?? null);
+        });
+
+        return () => {
+            active = false;
+            sub.subscription.unsubscribe();
+        };
+    }, []);
+
+    const handlePasswordLogin = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!supabase || !loginEmail.trim() || !loginPassword) return;
+        setAuthMessage(null);
+        const { error } = await supabase.auth.signInWithPassword({
+            email: loginEmail.trim(),
+            password: loginPassword
+        });
+        if (error) {
+            setAuthMessage({ type: 'error', text: error.message });
+        } else {
+            setLoginPassword('');
+        }
+    };
+
+    const handleMagicLinkLogin = async () => {
+        if (!supabase || !loginEmail.trim()) return;
+        setAuthMessage(null);
+        const { error } = await supabase.auth.signInWithOtp({
+            email: loginEmail.trim(),
+            options: { emailRedirectTo: window.location.origin }
+        });
+        if (error) {
+            setAuthMessage({ type: 'error', text: error.message });
+        } else {
+            setAuthMessage({
+                type: 'ok',
+                text: `Inloglink verstuurd naar ${loginEmail.trim()}. Check je mailbox!`
+            });
+        }
+    };
+
+    const handleSignOut = async () => {
+        if (!supabase) return;
+        await supabase.auth.signOut();
+        setSyncMessage(null);
+    };
+
+    const handleSyncToCloud = async () => {
+        setSyncing(true);
+        setSyncMessage(null);
+        try {
+            await syncCatalogToSupabase(events, affiliateServices);
+            setSyncMessage({
+                type: 'ok',
+                text: `Opgeslagen in Supabase (${events.length} events, ${affiliateServices.length} partners).`
+            });
+        } catch (err) {
+            setSyncMessage({
+                type: 'error',
+                text: err instanceof Error ? err.message : 'Opslaan naar Supabase mislukt.'
+            });
+        } finally {
+            setSyncing(false);
+        }
+    };
 
     const updateSelectedEvent = (patch: Partial<Event>) => {
         if (!selectedEvent) return;
@@ -329,6 +438,127 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     </button>
                 </div>
 
+                {/* SUPABASE AUTH / SYNC BAR */}
+                {isSupabaseConfigured ? (
+                    authLoading ? (
+                        <div style={{ textAlign: 'center', padding: '3rem 1rem', color: 'var(--text-muted)' }}>
+                            Sessie controleren...
+                        </div>
+                    ) : !userEmail || !isAdmin ? (
+                        <div className="admin-panel-card" style={{ maxWidth: 440, margin: '2rem auto', textAlign: 'center' }}>
+                            <Lock size={32} style={{ color: 'var(--primary-accent)', marginBottom: '0.75rem' }} />
+                            <h3 style={{ fontSize: '1.2rem', marginBottom: '0.4rem' }}>Admin Inloggen</h3>
+                            <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '1.25rem' }}>
+                                {userEmail && !isAdmin
+                                    ? `Ingelogd als ${userEmail}, maar dit account heeft geen admin-rechten.`
+                                    : 'Log in met je beheeraccount om de live database te bewerken.'}
+                            </p>
+
+                            {userEmail && !isAdmin ? (
+                                <button onClick={handleSignOut} className="btn-secondary">
+                                    <LogOut size={15} style={{ display: 'inline', marginRight: 6 }} />
+                                    Uitloggen
+                                </button>
+                            ) : (
+                                <form onSubmit={handlePasswordLogin} style={{ textAlign: 'left' }}>
+                                    <div className="admin-form-group">
+                                        <label>E-mailadres</label>
+                                        <input
+                                            type="email"
+                                            required
+                                            value={loginEmail}
+                                            onChange={(e) => setLoginEmail(e.target.value)}
+                                        />
+                                    </div>
+                                    <div className="admin-form-group">
+                                        <label>Wachtwoord</label>
+                                        <input
+                                            type="password"
+                                            placeholder="Wachtwoord (of gebruik magic link)"
+                                            value={loginPassword}
+                                            onChange={(e) => setLoginPassword(e.target.value)}
+                                        />
+                                    </div>
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', marginTop: '1rem' }}>
+                                        <button type="submit" className="btn-primary" style={{ width: '100%' }}>
+                                            Inloggen met wachtwoord
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={handleMagicLinkLogin}
+                                            className="btn-secondary"
+                                            style={{ width: '100%' }}
+                                        >
+                                            Stuur magic link per e-mail
+                                        </button>
+                                    </div>
+                                </form>
+                            )}
+
+                            {authMessage && (
+                                <p
+                                    style={{
+                                        marginTop: '1rem',
+                                        fontSize: '0.85rem',
+                                        color:
+                                            authMessage.type === 'ok'
+                                                ? 'var(--badge-free-text)'
+                                                : 'var(--badge-paid-text)'
+                                    }}
+                                >
+                                    {authMessage.text}
+                                </p>
+                            )}
+                        </div>
+                    ) : (
+                        <div className="admin-cloud-bar">
+                            <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+                                Ingelogd als <strong style={{ color: 'var(--text-main)' }}>{userEmail}</strong>
+                                {syncMessage && (
+                                    <span
+                                        style={{
+                                            marginLeft: '0.75rem',
+                                            fontWeight: 600,
+                                            color:
+                                                syncMessage.type === 'ok'
+                                                    ? 'var(--badge-free-text)'
+                                                    : 'var(--badge-paid-text)'
+                                        }}
+                                    >
+                                        {syncMessage.text}
+                                    </span>
+                                )}
+                            </div>
+                            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                                <button
+                                    onClick={handleSyncToCloud}
+                                    disabled={syncing}
+                                    className="btn-primary"
+                                    style={{ padding: '0.45rem 1rem', fontSize: '0.82rem', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
+                                >
+                                    <CloudUpload size={15} />
+                                    <span>{syncing ? 'Opslaan...' : 'Opslaan naar Supabase'}</span>
+                                </button>
+                                <button
+                                    onClick={handleSignOut}
+                                    className="btn-secondary"
+                                    style={{ padding: '0.45rem 0.9rem', fontSize: '0.82rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+                                >
+                                    <LogOut size={14} />
+                                    <span>Uitloggen</span>
+                                </button>
+                            </div>
+                        </div>
+                    )
+                ) : (
+                    <div className="admin-local-notice">
+                        Lokale modus: wijzigingen worden alleen in deze browser opgeslagen. Voeg{' '}
+                        <code>VITE_SUPABASE_URL</code> en <code>VITE_SUPABASE_PUBLISHABLE_KEY</code> toe om live te publiceren (zie <code>.env.example</code>).
+                    </div>
+                )}
+
+                {(!isSupabaseConfigured || (!authLoading && isAdmin)) && (
+                <>
                 {/* NAV TABS */}
                 <div className="admin-nav-tabs">
                     <button
@@ -892,6 +1122,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                             </p>
                         )}
                     </div>
+                )}
+                </>
                 )}
             </div>
         </div>
